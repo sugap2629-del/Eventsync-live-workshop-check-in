@@ -131,18 +131,49 @@ const upsertProjectReview = async (req, res, next) => {
   try {
     const { workshopId, studentId, projectTitle, progressPercentage, status, remarks } = req.body;
 
-    let mentorDoc = await Mentor.findOne({ user: req.user._id });
-    if (!mentorDoc && req.user.role === 'admin') {
-      const ws = await Workshop.findById(workshopId);
-      if (ws?.mentor) {
-        mentorDoc = await Mentor.findById(ws.mentor);
-      }
+    const workshop = await Workshop.findById(workshopId).select('mentor');
+    if (!workshop) {
+      return res.status(404).json({
+        success: false,
+        message: 'Workshop not found.',
+      });
+    }
+
+    let mentorDoc;
+    if (req.user.role === 'mentor') {
+      mentorDoc = await Mentor.findOne({ user: req.user._id });
+    } else {
+      mentorDoc = workshop.mentor
+        ? await Mentor.findById(workshop.mentor)
+        : await Mentor.findOne({ assignedWorkshops: workshop._id });
     }
 
     if (!mentorDoc) {
       return res.status(404).json({
         success: false,
         message: 'Mentor profile not found for review submission.',
+      });
+    }
+
+    const isAssigned =
+      String(workshop.mentor) === String(mentorDoc._id) ||
+      mentorDoc.assignedWorkshops.some((id) => String(id) === String(workshop._id));
+    if (!isAssigned) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not assigned to this workshop.',
+      });
+    }
+
+    const registration = await Registration.findOne({
+      workshop: workshop._id,
+      student: studentId,
+      status: { $ne: 'rejected' },
+    }).select('_id');
+    if (!registration) {
+      return res.status(404).json({
+        success: false,
+        message: 'No active student registration found for this workshop.',
       });
     }
 

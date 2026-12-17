@@ -81,16 +81,29 @@ const getMyRegistrations = async (req, res, next) => {
       .sort({ createdAt: -1 });
 
     const regIds = registrations.map((r) => r._id);
+    const studentIds = registrations.length ? [req.user._id] : [];
+    const workshopIds = registrations.map((r) => r.workshop?._id).filter(Boolean);
     const [attendances, mentors] = await Promise.all([
       Attendance.find({ registration: { $in: regIds } }),
-      Mentor.find({ 'projectNotes.student': req.user._id }).select('projectNotes'),
+      Mentor.find({
+        projectNotes: {
+          $elemMatch: {
+            student: { $in: studentIds },
+            workshop: { $in: workshopIds },
+          },
+        },
+      }).select('projectNotes'),
     ]);
     const attMap = new Map(attendances.map((a) => [String(a.registration), a]));
     const reviewMap = new Map();
     mentors.forEach((m) => {
       m.projectNotes.forEach((note) => {
-        if (String(note.student) === String(req.user._id)) {
-          reviewMap.set(String(note.workshop), note);
+        const key = `${String(note.workshop)}:${String(note.student)}`;
+        if (
+          workshopIds.some((id) => String(id) === String(note.workshop)) &&
+          studentIds.some((id) => String(id) === String(note.student))
+        ) {
+          reviewMap.set(key, note);
         }
       });
     });
@@ -98,7 +111,8 @@ const getMyRegistrations = async (req, res, next) => {
     const enriched = registrations.map((reg) => {
       const obj = reg.toObject();
       const att = attMap.get(String(reg._id)) || null;
-      const projectReview = reviewMap.get(String(reg.workshop?._id)) || null;
+      const reviewKey = `${String(reg.workshop?._id)}:${String(reg.student?._id || reg.student)}`;
+      const projectReview = reviewMap.get(reviewKey) || null;
       return {
         ...obj,
         attendance: att,
@@ -151,16 +165,29 @@ const getAllRegistrations = async (req, res, next) => {
     }
 
     const regIds = registrations.map((r) => r._id);
+    const studentIds = registrations.map((r) => r.student?._id).filter(Boolean);
+    const workshopIds = registrations.map((r) => r.workshop?._id).filter(Boolean);
+    const relevantPairs = new Set(
+      registrations.map((r) => `${String(r.workshop?._id)}:${String(r.student?._id)}`)
+    );
     const [attendances, mentors] = await Promise.all([
       Attendance.find({ registration: { $in: regIds } }),
-      Mentor.find({ 'projectNotes.student': req.user._id }).select('projectNotes'),
+      Mentor.find({
+        projectNotes: {
+          $elemMatch: {
+            student: { $in: studentIds },
+            workshop: { $in: workshopIds },
+          },
+        },
+      }).select('projectNotes'),
     ]);
     const attMap = new Map(attendances.map((a) => [String(a.registration), a]));
     const reviewMap = new Map();
     mentors.forEach((m) => {
       m.projectNotes.forEach((note) => {
-        if (String(note.student) === String(req.user._id)) {
-          reviewMap.set(String(note.workshop), note);
+        const key = `${String(note.workshop)}:${String(note.student)}`;
+        if (relevantPairs.has(key)) {
+          reviewMap.set(key, note);
         }
       });
     });
@@ -168,7 +195,8 @@ const getAllRegistrations = async (req, res, next) => {
     const enriched = registrations.map((reg) => {
       const obj = reg.toObject();
       const att = attMap.get(String(reg._id)) || null;
-      const projectReview = reviewMap.get(String(reg.workshop?._id)) || null;
+      const reviewKey = `${String(reg.workshop?._id)}:${String(reg.student?._id)}`;
+      const projectReview = reviewMap.get(reviewKey) || null;
       return {
         ...obj,
         attendance: att,

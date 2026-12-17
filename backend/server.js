@@ -28,10 +28,10 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
 
 const corsOptions = {
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
-      return callback(null, true);
-    }
-    return callback(null, true);
+    return callback(
+      null,
+      !origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')
+    );
   },
   credentials: true,
 };
